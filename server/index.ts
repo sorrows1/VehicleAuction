@@ -42,7 +42,13 @@ app.use('/api', (_req, _res) => { throw new HttpError(404, 'API route not found.
 
 if (existsSync(index)) {
   app.use(express.static(publicFiles));
-  app.get(/^\/(?:login|signup|admin|vehicles\/\d+)\/?$/, (_req, res) => res.sendFile(index));
+  app.get(/.*/, (req, res, next) => {
+    if (req.get('accept')?.includes('text/html')) {
+      res.sendFile(index);
+      return;
+    }
+    next();
+  });
 }
 app.use(handleError);
 

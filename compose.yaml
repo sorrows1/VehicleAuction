@@ -9,7 +9,7 @@ services:
     ports:
       - "127.0.0.1:${DB_PORT:-3307}:3306"
     volumes:
-      - ./.local/mysql-data:/var/lib/mysql
+      - ./.local/mysql-container-data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" -p\"$$MYSQL_PASSWORD\" \"$$MYSQL_DATABASE\" -e 'SELECT 1'"]
       interval: 3s
