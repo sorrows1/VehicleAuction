@@ -11,7 +11,7 @@ function VehicleCard({ vehicle, now }: { vehicle: Vehicle; now: number }) {
   return (
     <article className="vehicle-card">
       <Link to={`/vehicles/${vehicle.id}`} className="card-link" aria-label={`View ${vehicle.title}`}>
-        <VehicleImage url={vehicle.imageUrl} title={vehicle.title} lazy />
+        <VehicleImage url={vehicle.imageUrl ?? vehicle.photos?.[0]?.url ?? null} title={vehicle.title} lazy />
         <div className="card-body">
           <Status open={open} />
           <h2>{vehicle.title}</h2>
@@ -57,7 +57,7 @@ function Listings({ data, refreshedAt }: { data: Catalog; refreshedAt?: number }
   const results = data.vehicles.filter((vehicle) => {
     const open = isOpen(vehicle, now);
     return (status === 'all' || (status === 'open' ? open : !open))
-      && vehicle.title.toLowerCase().includes(term);
+      && [vehicle.title, vehicle.make, vehicle.model].filter(Boolean).join(' ').toLowerCase().includes(term);
   }).sort((left, right) => Number(isOpen(right, now)) - Number(isOpen(left, now)));
 
   return (

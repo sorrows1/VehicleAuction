@@ -12,8 +12,33 @@ export interface Session {
   googleEnabled: boolean;
 }
 
+export interface VehicleSpecifications {
+  registrationDate?: string;
+  manufactureYear?: number;
+  bodyType?: string;
+  fuelType?: string;
+  engineCapacity?: number;
+  powerKw?: number;
+  owners?: number;
+
+  coePaid?: number;
+  omv?: number;
+  arf?: number;
+  roadTax?: number;
+
+  features?: string;
+  accessories?: string;
+}
+
+export interface VehiclePhoto {
+  id: number;
+  url: string;
+}
+
 export interface VehicleInput {
   title: string;
+  make: string;
+  model: string;
   registrationYear: number;
 
   startingPrice: number;
@@ -25,13 +50,19 @@ export interface VehicleInput {
 
   endsAt: string;
 
-  imageUrl: string | null;
   transmission: string | null;
   description: string | null;
+  specifications?: VehicleSpecifications;
 }
 
-export interface Vehicle extends VehicleInput {
+export interface Vehicle extends Omit<VehicleInput, 'make' | 'model' | 'specifications'> {
   id: number;
+  make: string | null;
+  model: string | null;
+  imageUrl: string | null;
+  photos: VehiclePhoto[];
+  specifications: VehicleSpecifications;
+
   currentBid: number | null;
   bidCount: number;
   minimumBid: number | null;

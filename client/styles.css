@@ -342,6 +342,33 @@ h2 {
   overflow: hidden;
   border: 1px solid var(--line);
 }
+.vehicle-gallery {
+  min-width: 0;
+}
+.gallery-thumbnails {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.gallery-thumbnails button {
+  width: 82px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  cursor: pointer;
+}
+.gallery-thumbnails button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.gallery-thumbnails img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  border-radius: 3px;
+}
 
 .bid-panel {
   background: var(--paper);
@@ -407,6 +434,18 @@ h2 {
   max-width: 72ch;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.vehicle-spec-group {
+  margin-top: 22px;
+}
+.vehicle-spec-group h3,
+.form-stack h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.vehicle-spec-group .vehicle-description {
+  margin-top: 4px;
 }
 
 .table-frame {
@@ -503,6 +542,53 @@ h2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+}
+.vehicle-form-error {
+  margin: 9px 16px 0;
+}
+.photo-picker {
+  gap: 8px;
+}
+.photo-drop-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 16px;
+  border: 1px dashed #aca69c;
+  border-radius: 8px;
+  background: var(--canvas);
+}
+.photo-drop-zone:focus-within,
+.photo-drop-zone:hover {
+  border-color: var(--accent);
+}
+.photo-picker p {
+  font-size: .86rem;
+}
+.photo-error {
+  color: var(--accent);
+}
+.photo-previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.photo-previews li {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  text-align: center;
+}
+.photo-previews img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
 }
 
 .optional-fields {

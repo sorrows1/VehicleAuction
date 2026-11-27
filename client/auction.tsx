@@ -10,9 +10,11 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import { errorMessage, liveQuery, useAuctionQuery, usePlaceBidMutation, useSessionQuery } from './api.js';
-import { FetchError, Loading, Status, VehicleImage } from './common.js';
+import { FetchError, Loading, Status } from './common.js';
 import { countdown, date, dateTime, isOpen, mileage, money, useAuctionClock } from './format.js';
 import type { Auction, Bid, Vehicle } from '../shared/types.js';
+import { VehicleGallery } from './vehicle-gallery.js';
+import { VehicleSpecificationsDetails } from './vehicle-specifications.js';
 
 function BidForm({ vehicle, minimum }: { vehicle: Vehicle; minimum: number }) {
   const [entry, setEntry] = useState<string>();
@@ -131,9 +133,7 @@ function AuctionDetails({ data, refreshedAt }: { data: Auction; refreshedAt?: nu
       </div>
 
       <div className="detail-columns">
-        <div className="detail-photo">
-          <VehicleImage url={vehicle.imageUrl} title={vehicle.title} />
-        </div>
+        <VehicleGallery vehicle={vehicle} />
         <BidPanel vehicle={vehicle} now={now} />
       </div>
 
@@ -160,6 +160,18 @@ function AuctionDetails({ data, refreshedAt }: { data: Auction; refreshedAt?: nu
             <dt>Registration year</dt>
             <dd>{vehicle.registrationYear}</dd>
           </div>
+          {vehicle.make && (
+            <div>
+              <dt>Make</dt>
+              <dd>{vehicle.make}</dd>
+            </div>
+          )}
+          {vehicle.model && (
+            <div>
+              <dt>Model</dt>
+              <dd>{vehicle.model}</dd>
+            </div>
+          )}
           {vehicle.transmission && (
             <div>
               <dt>Transmission</dt>
@@ -168,6 +180,7 @@ function AuctionDetails({ data, refreshedAt }: { data: Auction; refreshedAt?: nu
           )}
         </dl>
         {vehicle.description && <p className="vehicle-description">{vehicle.description}</p>}
+        <VehicleSpecificationsDetails values={vehicle.specifications ?? {}} />
       </section>
 
       <BidHistory bids={bids} total={vehicle.bidCount} />

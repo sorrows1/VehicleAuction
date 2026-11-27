@@ -1,6 +1,6 @@
 # VehicleAuction
 
-VehicleAuction is a local demo of a Singapore used-car auction. Browse cars by status or model, compare price, depreciation, mileage and COE expiry, and watch bids update live. Admins manage vehicles, monitor auctions and close bidding from one dashboard.
+VehicleAuction is a local demo of a Singapore used-car auction. Browse photos and vehicle specifications, compare price, depreciation, mileage and COE expiry, and watch bids update live. Admins manage listings and close auctions from one dashboard.
 
 This is a present-day reconstruction of Tan Guan Yu’s shipped final-year project, built with Codex assistance. The original was delivered on a three-month deadline. The code, demo data and Git history here were created for this reconstruction.
 
@@ -16,7 +16,7 @@ npm.cmd run db:setup
 npm.cmd run dev
 ```
 
-Once Vite and the API are ready, open [http://localhost:5173](http://localhost:5173). Use `npm` in shells that run it directly. For an existing MySQL server, create an empty database and a user with privileges on it, then set the `DB_*` values in `.env` and skip Compose. `db:setup` creates tables and inserts demo records. Rerunning it preserves existing accounts, bids and auction closing times. Use the example passwords for the local demo only.
+Once Vite and the API are ready, open [http://localhost:5173](http://localhost:5173). Use `npm` in shells that run it directly. For an existing MySQL server, create an empty database and a user with privileges on it, then set the `DB_*` values in `.env` and skip Compose. The API creates missing schema on startup. Run `db:setup` to seed the demo or fill in missing demo specifications. Existing accounts, bids, photos and auction closing times are preserved. Use the example passwords for the local demo only.
 
 ### MySQL in this Windows workspace
 
@@ -36,8 +36,9 @@ $mysql = Join-Path $state 'mysql-8.4.11-winx64'
 | Admin | `admin@vehicleauction.test` | `DemoAdmin-2026!` |
 
 1. Open the Civic auction in two tabs. Sign in or create an account in one tab and place the suggested minimum bid. The second tab updates its current price and bid history.
-2. Sign in as the admin and open **Admin**. Add a vehicle with a future Singapore closing time, expand **Optional details**, then save and edit it. Close the test auction and delete the vehicle while it has zero bids.
-3. If the seeded auctions have expired, add a vehicle with a future closing time to try live bidding again.
+2. Sign in as the admin and open **Admin**. Choose a make and model, set a future Singapore closing time, and drop or choose at least one photo. You can select up to six JPEG, PNG or WebP images, up to 4 MB each. Preview them before saving.
+3. Expand **Optional details** to add specifications, ownership costs, features or accessories. Save the listing and open its public gallery. Close the test auction and delete the vehicle while it has zero bids.
+4. If the seeded auctions have expired, add a vehicle with a future closing time to try live bidding again.
 
 ### Google sign-in
 
@@ -51,14 +52,16 @@ The provider flow uses a redirect, a signed state cookie, PKCE and ID-token veri
 
 - React, TypeScript, Material UI, Redux Toolkit and RTK Query power the browser. Admin form fields are local to the dialog and read on submit.
 - Express uses signed JWTs in HTTP-only cookies and looks up the account’s role in MySQL for protected routes. A seeded admin can manage auctions. Public signup creates bidders.
+- Uploaded photos and specifications are stored in MySQL. The API commits listing and photo changes together and requires at least one photo. A bundled demo photo counts when editing its listing.
 - Sequelize locks the vehicle row for bid, close, edit and delete transactions. A bid checks the latest minimum and MySQL’s clock after acquiring the lock. The bid and its vehicle totals commit together. Vehicles with bids keep their history.
 - Socket.IO sends a vehicle ID after a change commits. Clients refetch from MySQL through the API. Polling and reconnect refresh cover missed events.
 
 ## Verification
 
 - `npm.cmd run check` type-checks the app. `npm.cmd run build` produces the static client. To serve it with Express, stop the development server, set `APP_ORIGIN=http://localhost:3001` in `.env`, and run `npm.cmd start`.
-- With the local app and seeded MySQL running, `npm.cmd run test:api` runs four integration scenarios against the HTTP API. All passed against Vite’s proxy and the built Express app on MySQL 8.4.11. They cover auth and roles, CRUD, minimum-bid contention, Socket.IO delivery, close racing a bid and rejection after waiting past the deadline. The tests remove their own fixtures.
+- With the local app and seeded MySQL running, `npm.cmd run test:api` runs five integration scenarios. They cover authorization, CRUD, required and multiple photos, minimum-bid contention, Socket.IO delivery, close racing a bid and rejection after waiting past the deadline. The tests remove their own fixtures.
 - The in-app browser passed signup, sign-in, sign-out, search, status filtering, two-tab bid updates and the full admin CRUD and close workflow. The built catalog, a directly loaded detail route and the admin form rendered at desktop and mobile widths.
+- The browser verified linked Make and Model suggestions, the missing-photo error, saved photo previews and gallery switching. The automated file chooser stalled. The API tests verified multi-photo upload and image retrieval.
 - Google’s disabled state was verified. Completing the provider flow requires OAuth credentials and a Google test account. The Docker Compose configuration was checked without starting its container.
 
 ## References

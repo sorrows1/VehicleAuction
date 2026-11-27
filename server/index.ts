@@ -7,7 +7,7 @@ import { Server } from 'socket.io';
 import { auctions } from './auctions.ts';
 import { auth } from './auth.ts';
 import { config } from './config.ts';
-import { databaseTime, db } from './db.ts';
+import { databaseTime, db, setupDatabase } from './db.ts';
 import { handleError, HttpError } from './http.ts';
 
 const app = express();
@@ -52,7 +52,7 @@ if (existsSync(index)) {
 }
 app.use(handleError);
 
-await db.authenticate();
+await setupDatabase();
 httpServer.listen(config.PORT, '127.0.0.1', () => {
   console.log(`VehicleAuction API listening on http://localhost:${config.PORT}`);
 });

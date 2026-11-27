@@ -1,7 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit';
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import { setupListeners } from '@reduxjs/toolkit/query';
-import type { Auction, Catalog, Session, Vehicle, VehicleInput } from '../shared/types.js';
+import type { Auction, Catalog, Session, Vehicle } from '../shared/types.js';
 
 type Credentials = { email: string; password: string };
 
@@ -41,11 +41,11 @@ export const api = createApi({
       query: ({ id, amount }) => ({ url: `/vehicles/${id}/bids`, method: 'POST', body: { amount } }),
       invalidatesTags: (_result, _error, { id }) => vehicleTags(id),
     }),
-    createVehicle: builder.mutation<Vehicle, VehicleInput>({
+    createVehicle: builder.mutation<Vehicle, FormData>({
       query: (body) => ({ url: '/admin/vehicles', method: 'POST', body }),
       invalidatesTags: (result) => result ? ['Catalog'] : [],
     }),
-    updateVehicle: builder.mutation<Vehicle, { id: number; body: VehicleInput }>({
+    updateVehicle: builder.mutation<Vehicle, { id: number; body: FormData }>({
       query: ({ id, body }) => ({ url: `/admin/vehicles/${id}`, method: 'PUT', body }),
       invalidatesTags: (_result, _error, { id }) => vehicleTags(id),
     }),

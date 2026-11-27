@@ -1,8 +1,9 @@
-import { DataTypes, Model, QueryTypes, Sequelize } from 'sequelize';
+import { DatabaseError, DataTypes, Model, QueryTypes, Sequelize } from 'sequelize';
 import type {
   CreationOptional, InferAttributes, InferCreationAttributes, Transaction,
 } from 'sequelize';
-import type { Role } from '../shared/types.ts';
+import type { PhotoType } from '../shared/photos.ts';
+import type { Role, VehicleSpecifications } from '../shared/types.ts';
 import { config } from './config.ts';
 
 export const db = new Sequelize(config.DB_NAME, config.DB_USER, config.DB_PASSWORD, {
@@ -39,6 +40,8 @@ export class VehicleModel extends Model<InferAttributes<VehicleModel>, InferCrea
   declare id: CreationOptional<number>;
   declare seedKey: CreationOptional<string | null>;
   declare title: string;
+  declare make: CreationOptional<string | null>;
+  declare model: CreationOptional<string | null>;
   declare registrationYear: number;
 
   declare startingPrice: number;
@@ -53,6 +56,7 @@ export class VehicleModel extends Model<InferAttributes<VehicleModel>, InferCrea
   declare imageUrl: string | null;
   declare transmission: string | null;
   declare description: string | null;
+  declare specifications: CreationOptional<VehicleSpecifications | null>;
 
   declare currentBid: CreationOptional<number | null>;
   declare bidCount: CreationOptional<number>;
@@ -62,6 +66,8 @@ VehicleModel.init({
   id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
   seedKey: { type: DataTypes.STRING(50), unique: true },
   title: { type: DataTypes.STRING(120), allowNull: false },
+  make: DataTypes.STRING(60),
+  model: DataTypes.STRING(80),
   registrationYear: { type: DataTypes.SMALLINT.UNSIGNED, allowNull: false },
 
   startingPrice: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
@@ -76,10 +82,35 @@ VehicleModel.init({
   imageUrl: DataTypes.STRING(500),
   transmission: DataTypes.STRING(40),
   description: DataTypes.TEXT,
+  specifications: DataTypes.JSON,
 
   currentBid: { type: DataTypes.INTEGER.UNSIGNED, defaultValue: null },
   bidCount: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 0 },
 }, { sequelize: db, tableName: 'vehicles', timestamps: false });
+
+export class VehiclePhotoModel extends Model<InferAttributes<VehiclePhotoModel>, InferCreationAttributes<VehiclePhotoModel>> {
+  declare id: CreationOptional<number>;
+  declare vehicleId: number;
+  declare contentType: PhotoType;
+  declare data: Buffer;
+}
+
+VehiclePhotoModel.init({
+  id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+  vehicleId: {
+    type: DataTypes.INTEGER.UNSIGNED,
+    allowNull: false,
+    onDelete: 'CASCADE',
+    references: { model: VehicleModel, key: 'id' },
+  },
+  contentType: { type: DataTypes.ENUM('image/jpeg', 'image/png', 'image/webp'), allowNull: false },
+  data: { type: DataTypes.BLOB('medium'), allowNull: false },
+}, {
+  sequelize: db,
+  tableName: 'vehicle_photos',
+  timestamps: false,
+  indexes: [{ fields: ['vehicleId', 'id'] }],
+});
 
 export class BidModel extends Model<InferAttributes<BidModel>, InferCreationAttributes<BidModel>> {
   declare id: CreationOptional<number>;
@@ -121,4 +152,28 @@ export async function databaseTime(transaction?: Transaction) {
   });
 
   return row.now;
+}
+
+export async function setupDatabase() {
+  await db.sync();
+
+  const schema = db.getQueryInterface();
+  const current = await schema.describeTable(VehicleModel.tableName);
+  const columns = {
+    make: DataTypes.STRING(60),
+    model: DataTypes.STRING(80),
+    specifications: DataTypes.JSON,
+  };
+
+  for (const [name, type] of Object.entries(columns)) {
+    if (name in current) continue;
+
+    try {
+      await schema.addColumn(VehicleModel.tableName, name, { type, allowNull: true });
+    } catch (error) {
+      if (!(error instanceof DatabaseError) || !('code' in error.parent) || error.parent.code !== 'ER_DUP_FIELDNAME') {
+        throw error;
+      }
+    }
+  }
 }

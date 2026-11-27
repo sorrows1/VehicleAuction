@@ -21,8 +21,12 @@ export const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     res.status(400).json({ message: [field, issue.message].filter(Boolean).join(' — ') });
     return;
   }
-  if (error.type === 'entity.parse.failed' || error.type === 'entity.too.large') {
-    res.status(error.status).json({ message: 'Send a valid JSON body under 16 KB.' });
+  if (error.type === 'entity.too.large') {
+    res.status(413).json({ message: 'The request is too large.' });
+    return;
+  }
+  if (error.type === 'entity.parse.failed') {
+    res.status(400).json({ message: 'Send a valid JSON body.' });
     return;
   }
   console.error(error instanceof Error ? error.stack : 'Unknown API error.');

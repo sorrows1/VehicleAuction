@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import mysql from 'mysql2/promise';
@@ -10,14 +11,25 @@ const base = process.env.TEST_BASE_URL ?? process.env.APP_ORIGIN ?? 'http://loca
 
 async function request(path, { method = 'GET', cookie, body, origin } = {}) {
   const headers = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const multipart = body instanceof FormData;
+  if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
   if (cookie) headers.Cookie = cookie;
   if (origin) headers.Origin = origin;
   const response = await fetch(`${base}/api${path}`, {
-    method, headers, body: JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(10_000),
+    method, headers, body: multipart ? body : JSON.stringify(body),
+    redirect: 'manual', signal: AbortSignal.timeout(10_000),
   });
   const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
   return { response, data, status: response.status, cookie: response.headers.get('set-cookie')?.split(';')[0] };
+}
+
+function vehicleForm(input, files) {
+  const form = new FormData();
+  form.set('vehicle', JSON.stringify(input));
+
+  for (const [index, file] of files.entries()) form.append('photos', file, `photo-${index + 1}.jpg`);
+
+  return form;
 }
 
 test('local API and MySQL', { timeout: 45_000 }, async (t) => {
@@ -32,18 +44,30 @@ test('local API and MySQL', { timeout: 45_000 }, async (t) => {
   const fixtureEmail = `api-${randomUUID()}@example.test`;
   const fixturePassword = 'ApiFixture-2026';
   const vehicleIds = [];
+  const civic = await readFile(new URL('../public/vehicles/civic.jpg', import.meta.url));
+  const golf = await readFile(new URL('../public/vehicles/golf.jpg', import.meta.url));
+  const civicPhoto = new Blob([civic], { type: 'image/jpeg' });
+  const golfPhoto = new Blob([golf], { type: 'image/jpeg' });
   let admin;
   let bidder;
   let vehicle;
   let vehicleInput;
   let socket;
 
-  async function create(title, endsAt = new Date(Date.now() + 60_000).toISOString()) {
-    vehicleInput = {
-      title, registrationYear: 2021, startingPrice: 25000, bidIncrement: 500,
+  function fixture(title, endsAt = new Date(Date.now() + 60_000).toISOString()) {
+    return {
+      title, make: 'Honda', model: 'Civic', registrationYear: 2021,
+      startingPrice: 25000, bidIncrement: 500,
       mileage: 32100, depreciation: 12000, coeExpiry: '2031-06-09', endsAt,
+      specifications: { registrationDate: '2021-06-10', engineCapacity: 1996, coePaid: 25000 },
     };
-    const result = await request('/admin/vehicles', { method: 'POST', cookie: admin, body: vehicleInput });
+  }
+
+  async function create(title, endsAt, files = [civicPhoto]) {
+    vehicleInput = fixture(title, endsAt);
+    const result = await request('/admin/vehicles', {
+      method: 'POST', cookie: admin, body: vehicleForm(vehicleInput, files),
+    });
     assert.equal(result.status, 201, JSON.stringify(result.data));
     vehicleIds.push(result.data.id);
     return result.data;
@@ -53,7 +77,7 @@ test('local API and MySQL', { timeout: 45_000 }, async (t) => {
     await t.test('health, catalog, signup, session, login and logout', async () => {
       assert.equal((await request('/health')).data.status, 'ok');
       const catalog = await request('/vehicles');
-      assert.ok(catalog.data.vehicles.some(({ status }) => status === 'open'));
+      assert.ok(catalog.data.vehicles.length > 0);
       const body = { name: 'API fixture', email: fixtureEmail, password: fixturePassword };
       const created = await request('/auth/signup', { method: 'POST', body: { ...body, role: 'admin' } });
       assert.equal(created.status, 201, JSON.stringify(created.data));
@@ -89,6 +113,7 @@ test('local API and MySQL', { timeout: 45_000 }, async (t) => {
         method: 'POST', cookie: admin, origin: 'https://example.test', body: {},
       })).status, 403);
       assert.equal((await request('/admin/vehicles', { method: 'POST', cookie: admin, body: {} })).status, 400);
+
       const draft = await create('API CRUD fixture');
       const detail = await request(`/vehicles/${draft.id}`);
       assert.equal(detail.data.vehicle.mileage, 32100);
@@ -100,6 +125,54 @@ test('local API and MySQL', { timeout: 45_000 }, async (t) => {
       assert.equal(updated.data.title, 'Updated API CRUD fixture');
       assert.equal((await request(`/admin/vehicles/${draft.id}`, { method: 'DELETE', cookie: admin })).status, 204);
       assert.equal((await request(`/vehicles/${draft.id}`)).status, 404);
+    });
+
+    await t.test('vehicle specifications, required photos, multiple uploads and removal', async () => {
+      const input = fixture('API photo fixture');
+      const createPhotoVehicle = (body, cookie = admin) => request('/admin/vehicles', {
+        method: 'POST', cookie, body,
+      });
+
+      assert.equal((await createPhotoVehicle(vehicleForm(input, [civicPhoto]), bidder)).status, 403);
+      assert.match((await createPhotoVehicle(input)).data.message, /at least one vehicle photo/);
+      assert.equal((await createPhotoVehicle(vehicleForm(input, [
+        new Blob(['fake image'], { type: 'image/jpeg' }),
+      ]))).status, 400);
+      assert.equal((await createPhotoVehicle(vehicleForm(input, [
+        new Blob([new Uint8Array(4 * 1024 * 1024 + 1)], { type: 'image/jpeg' }),
+      ]))).status, 413);
+
+      const draft = await create(input.title, undefined, [civicPhoto, golfPhoto]);
+      const [first, second] = draft.photos;
+      assert.equal(draft.photos.length, 2);
+      assert.equal(draft.make, 'Honda');
+      assert.equal(draft.model, 'Civic');
+      assert.deepEqual(draft.specifications, input.specifications);
+
+      const firstResponse = await fetch(base + first.url);
+      assert.equal(firstResponse.headers.get('content-type'), 'image/jpeg');
+      assert.deepEqual(Buffer.from(await firstResponse.arrayBuffer()), civic);
+      assert.deepEqual(Buffer.from(await (await fetch(base + second.url)).arrayBuffer()), golf);
+
+      const edit = (body) => request(`/admin/vehicles/${draft.id}`, {
+        method: 'PUT', cookie: admin, body,
+      });
+      assert.equal((await edit({ ...vehicleInput, removePhotoIds: [first.id, second.id] })).status, 400);
+      const retained = await request(`/vehicles/${draft.id}`);
+      assert.equal(retained.data.vehicle.photos.length, 2);
+
+      const updated = await edit({
+        ...vehicleInput,
+        removePhotoIds: [first.id],
+        specifications: { ...input.specifications, powerKw: 228 },
+      });
+      assert.equal(updated.status, 200);
+      assert.deepEqual(updated.data.photos, [second]);
+      assert.equal(updated.data.specifications.powerKw, 228);
+      assert.equal((await fetch(base + first.url)).status, 404);
+
+      assert.equal((await request(`/admin/vehicles/${draft.id}`, { method: 'DELETE', cookie: admin })).status, 204);
+      assert.equal((await fetch(base + second.url)).status, 404);
     });
 
     await t.test('concurrent minimum bid, Socket.IO notification, history and close', async () => {

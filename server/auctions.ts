@@ -1,17 +1,41 @@
 import { Router } from 'express';
 import { Transaction } from 'sequelize';
 import { z } from 'zod';
-import type { Account, Auction, Catalog, Vehicle } from '../shared/types.ts';
+import { maxPhotos } from '../shared/photos.ts';
+import type { Account, Auction, Catalog, Vehicle, VehiclePhoto } from '../shared/types.ts';
 import { requireAccount, requireAdmin } from './auth.ts';
-import { BidModel, databaseTime, db, VehicleModel } from './db.ts';
+import { BidModel, databaseTime, db, VehicleModel, VehiclePhotoModel } from './db.ts';
 import { HttpError } from './http.ts';
+import { listVehiclePhotos, photoUpload, readVehicleForm, saveVehiclePhotos } from './photos.ts';
 
 const maxPrice = 1_000_000_000;
 const wholePrice = z.number().int().min(1).max(maxPrice);
-const localImage = /^\/vehicles\/[a-z0-9-]+\.(avif|webp|jpe?g|png)$/i;
+const vehicleId = z.coerce.number().int().min(1).max(4_294_967_295);
+const optionalMoney = z.number().int().min(0).max(maxPrice).optional();
+const shortSpecification = z.string().trim().min(1).max(60).optional();
+
+const vehicleSpecifications = z.object({
+  registrationDate: z.iso.date().optional(),
+  manufactureYear: z.number().int().min(1886).max(2100).optional(),
+  bodyType: shortSpecification,
+  fuelType: shortSpecification,
+  engineCapacity: z.number().int().min(0).max(30_000).optional(),
+  powerKw: z.number().int().min(0).max(4000).optional(),
+  owners: z.number().int().min(0).max(100).optional(),
+
+  coePaid: optionalMoney,
+  omv: optionalMoney,
+  arf: optionalMoney,
+  roadTax: optionalMoney,
+
+  features: z.string().trim().min(1).max(2000).optional(),
+  accessories: z.string().trim().min(1).max(2000).optional(),
+});
 
 const vehicleInput = z.object({
   title: z.string().trim().min(1).max(120),
+  make: z.string().trim().min(1).max(60).optional(),
+  model: z.string().trim().min(1).max(80).optional(),
   registrationYear: z.number().int().min(1886).max(2100),
 
   startingPrice: wholePrice,
@@ -23,27 +47,27 @@ const vehicleInput = z.object({
 
   endsAt: z.iso.datetime().transform((date) => new Date(date)),
 
-  imageUrl: z.string().trim().max(500)
-    .refine(
-      (url) => localImage.test(url) || z.url({ protocol: /^https$/ }).safeParse(url).success,
-      'Use an HTTPS image URL or a bundled vehicle image.',
-    )
-    .nullable().default(null),
   transmission: z.string().trim().min(1).max(40).nullable().default(null),
   description: z.string().trim().min(1).max(2000).nullable().default(null),
+  specifications: vehicleSpecifications.optional(),
+
+  removePhotoIds: z.array(vehicleId).max(maxPhotos).default([]),
+  removeDefaultImage: z.boolean().default(false),
 });
 
 function nextBid(row: VehicleModel) {
   return row.currentBid === null ? row.startingPrice : row.currentBid + row.bidIncrement;
 }
 
-function serializeVehicle(row: VehicleModel, now: Date): Vehicle {
+function serializeVehicle(row: VehicleModel, now: Date, photos: VehiclePhoto[]): Vehicle {
   const open = row.endsAt > now;
   const minimum = nextBid(row);
 
   return {
     id: row.id,
     title: row.title,
+    make: row.make,
+    model: row.model,
     registrationYear: row.registrationYear,
 
     startingPrice: row.startingPrice,
@@ -56,14 +80,22 @@ function serializeVehicle(row: VehicleModel, now: Date): Vehicle {
     endsAt: row.endsAt.toISOString(),
 
     imageUrl: row.imageUrl,
+    photos,
     transmission: row.transmission,
     description: row.description,
+    specifications: row.specifications ?? {},
 
     currentBid: row.currentBid,
     bidCount: row.bidCount,
     minimumBid: open && minimum <= maxPrice ? minimum : null,
     status: open ? 'open' : 'closed',
   };
+}
+
+function checkRegistrationYear(registrationDate: string | undefined, year: number) {
+  if (registrationDate && Number(registrationDate.slice(0, 4)) !== year) {
+    throw new HttpError(400, 'Registration date must match the registration year.');
+  }
 }
 
 async function findVehicle(id: number, transaction: Transaction, forUpdate = false) {
@@ -91,16 +123,22 @@ async function changeVehicle<T>(
 
 export function auctions(notify: (id: number) => void) {
   const router = Router();
-  const vehicleId = z.coerce.number().int().min(1).max(4_294_967_295);
 
   router.get('/vehicles', async (_req, res) => {
-    const rows = await VehicleModel.findAll({ order: [['endsAt', 'ASC'], ['id', 'ASC']] });
-    const now = await databaseTime();
+    const catalog = await db.transaction({
+      isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ,
+    }, async (transaction): Promise<Catalog> => {
+      const rows = await VehicleModel.findAll({ order: [['endsAt', 'ASC'], ['id', 'ASC']], transaction });
+      const photos = await listVehiclePhotos(undefined, transaction);
+      const now = await databaseTime(transaction);
 
-    res.json({
-      vehicles: rows.map((row) => serializeVehicle(row, now)),
-      serverTime: now.toISOString(),
-    } satisfies Catalog);
+      return {
+        vehicles: rows.map((row) => serializeVehicle(row, now, photos.get(row.id) ?? [])),
+        serverTime: now.toISOString(),
+      };
+    });
+
+    res.json(catalog);
   });
 
   router.get('/vehicles/:id', async (req, res) => {
@@ -115,10 +153,11 @@ export function auctions(notify: (id: number) => void) {
         limit: 50,
         transaction,
       });
+      const photos = await listVehiclePhotos(id, transaction);
       const now = await databaseTime(transaction);
 
       return {
-        vehicle: serializeVehicle(vehicle, now),
+        vehicle: serializeVehicle(vehicle, now, photos.get(id) ?? []),
         bids: bids.map((bid) => ({
           id: bid.id,
           amount: bid.amount,
@@ -130,6 +169,16 @@ export function auctions(notify: (id: number) => void) {
     });
 
     res.json(auction);
+  });
+
+  router.get('/vehicles/:id/photos/:photoId', async (req, res) => {
+    const id = vehicleId.parse(req.params.id);
+    const photoId = vehicleId.parse(req.params.photoId);
+    const photo = await VehiclePhotoModel.findOne({ where: { vehicleId: id, id: photoId } });
+
+    if (!photo) throw new HttpError(404, 'Photo not found.');
+
+    res.type(photo.contentType).send(photo.data);
   });
 
   router.post('/vehicles/:id/bids', requireAccount, async (req, res) => {
@@ -163,20 +212,34 @@ export function auctions(notify: (id: number) => void) {
 
   router.use('/admin', requireAccount, requireAdmin);
 
-  router.post('/admin/vehicles', async (req, res) => {
-    const input = vehicleInput.parse(req.body);
-    const now = await databaseTime();
+  router.post('/admin/vehicles', photoUpload, async (req, res) => {
+    const { payload, uploads } = await readVehicleForm(req);
+    const { removePhotoIds: _removePhotoIds, removeDefaultImage: _removeDefaultImage, ...input } = vehicleInput.parse(payload);
 
-    if (input.endsAt <= now) throw new HttpError(400, 'Choose an auction closing time in the future.');
+    if (!input.make || !input.model) throw new HttpError(400, 'Choose a make and model.');
+    if (!uploads.length) throw new HttpError(400, 'Add at least one vehicle photo.');
+    checkRegistrationYear(input.specifications?.registrationDate, input.registrationYear);
 
-    const vehicle = await VehicleModel.create(input);
-    notify(vehicle.id);
-    res.status(201).json(serializeVehicle(vehicle, now));
+    const created = await db.transaction(async (transaction) => {
+      const now = await databaseTime(transaction);
+      if (input.endsAt <= now) throw new HttpError(400, 'Choose an auction closing time in the future.');
+
+      const vehicle = await VehicleModel.create({
+        ...input, imageUrl: null, specifications: input.specifications ?? {},
+      }, { transaction });
+      const photos = await saveVehiclePhotos(vehicle.id, false, [], uploads, transaction);
+
+      return serializeVehicle(vehicle, now, photos);
+    });
+
+    notify(created.id);
+    res.status(201).json(created);
   });
 
-  router.put('/admin/vehicles/:id', async (req, res) => {
+  router.put('/admin/vehicles/:id', photoUpload, async (req, res) => {
     const id = vehicleId.parse(req.params.id);
-    const input = vehicleInput.parse(req.body);
+    const { payload, uploads } = await readVehicleForm(req);
+    const { removePhotoIds, removeDefaultImage, ...input } = vehicleInput.parse(payload);
 
     const updated = await changeVehicle(id, async (vehicle, now, transaction) => {
       if (
@@ -192,9 +255,18 @@ export function auctions(notify: (id: number) => void) {
         throw new HttpError(409, 'Starting price and bid increment are locked once bidding starts.');
       }
 
-      await vehicle.update(input, { transaction });
+      const make = input.make ?? vehicle.make;
+      const model = input.model ?? vehicle.model;
+      if (!make || !model) throw new HttpError(400, 'Choose a make and model.');
 
-      return serializeVehicle(vehicle, now);
+      const specifications = input.specifications ?? vehicle.specifications;
+      checkRegistrationYear(specifications?.registrationDate, input.registrationYear);
+
+      const imageUrl = removeDefaultImage ? null : vehicle.imageUrl;
+      const photos = await saveVehiclePhotos(id, Boolean(imageUrl), removePhotoIds, uploads, transaction);
+      await vehicle.update({ ...input, make, model, specifications, imageUrl }, { transaction });
+
+      return serializeVehicle(vehicle, now, photos);
     });
 
     notify(id);
@@ -206,7 +278,9 @@ export function auctions(notify: (id: number) => void) {
 
     const closed = await changeVehicle(id, async (vehicle, now, transaction) => {
       if (vehicle.endsAt > now) await vehicle.update({ endsAt: now }, { transaction });
-      return serializeVehicle(vehicle, now);
+      const photos = await listVehiclePhotos(id, transaction);
+
+      return serializeVehicle(vehicle, now, photos.get(id) ?? []);
     });
 
     notify(id);
